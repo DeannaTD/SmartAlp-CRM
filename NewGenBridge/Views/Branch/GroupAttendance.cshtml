@@ -65,7 +65,8 @@
         <div class="pop-up-content">
             <div class="attendance-toolbar"><h2>@Html.T("attendance")</h2><a class="secondary-button" href="@Url.Action("GroupAttendance", "Attendance", new { groupId = ViewBag.GroupId, date = DateTime.Today })" data-ajax="true" data-ajax-update="#attendance-pop-up">@Html.W("today")</a></div><p>@Html.W("attendance_hint")</p>
             <p id="attendance-status" role="status" aria-live="polite"></p>
-            <table data-unmarked="@Html.W("unmarked")" data-present="@Html.W("present")" data-absent="@Html.W("absent")" data-saved="@Html.W("saved")" data-error="@Html.W("save_error")" class="attendance-table" style="width: 100%;">
+            <table data-unmarked="@Html.W("unmarked")" data-present="@Html.W("present")" data-absent="@Html.W("absent")" data-saved="@Html.W("saved")" data-error="@Html.W("save_error")"
+                   data-saving="@Html.W("attendance_saving")" data-pending="@Html.W("attendance_pending")" class="attendance-table" style="width: 100%;">
                 <tr>
                     <th colspan="2">@Html.T("name")</th>
                     <th class="@(dates[0].Date == DateTime.Today ? "attendance-today" : "")">@Html.T("mon")<br />@dates[0].ToString(@"dd/MM")</th>
@@ -114,4 +115,4 @@
 </div>
 <div class="pop-up" id="lesson-select-pop-up"></div>
 <div class="pop-up" id="student-create-pop-up"></div>
-<script src="~/js/atmenu.js"></script>
+<script src="~/js/atmenu.js" asp-append-version="true"></script>

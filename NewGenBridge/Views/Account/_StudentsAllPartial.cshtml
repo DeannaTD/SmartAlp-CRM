@@ -14,6 +14,8 @@
     </tr>
     @foreach (var student in Model)
     {
+        bool restoreWithGroup = student.GroupId <= 0;
+        string groupAction = restoreWithGroup ? "restore" : "move";
         <tr>
             <td>
                 <a href="@Url.Action("StudentInfoHandle", "Account", new { studentId = student.Id })" aria-label="@Html.T("students"): @student.FullName" data-ajax="true" data-ajax-update="#lesson-select-pop-up">
@@ -45,17 +47,30 @@
             </td>
             <td>@(groupList.FirstOrDefault(g => g.Value == student.GroupId.ToString())?.Text ?? Html.W("no_group"))</td>
             <td><details class="student-row-actions"><summary>@Html.T("action")</summary><div class="student-action-content">
-                <label for="move-@student.Id">@Html.W("move_group")</label>
-                <form asp-action="SwitchUserStatus" asp-controller="Account" data-ajax="true">
+                <label for="move-@student.Id">@(restoreWithGroup ? Html.T("group") : Html.W("move_group"))</label>
+                <form asp-action="SwitchUserStatus" asp-controller="Account" method="post" class="student-status-form">
                     <input type="hidden" name="userId" value="@student.Id" />
                     <input type="hidden" name="statusId" value="@UserStatus.Active" />
                     <div class="select-wrapper">
-                        <select id="move-@student.Id" name="groupId" asp-items="@groupList" data-init="@student.GroupId" aria-label="@Html.T("group"): @student.FullName"><option value="-1">—</option></select>
+                        <select id="move-@student.Id" name="groupId" required asp-items="@groupList" data-init="@student.GroupId" aria-label="@Html.T("group"): @student.FullName"><option value="">—</option></select>
                     </div>
+                    <button type="submit" class="table-action" aria-label="@Html.T(groupAction): @student.FullName">@Html.T(groupAction)</button>
                 </form>
-            <button type="button" class="table-action form-trigger" aria-label="@Html.T("move"): @student.FullName">@Html.T("move")</button>
-            <div class="student-secondary-action"><a href="@Url.Action("SwitchUserStatus", "Account", new { userId = student.Id, statusId = student.StatusId == UserStatus.Blocked ? UserStatus.Active : UserStatus.Blocked })" data-ajax="true" data-ajax-success="ajaxCompleted" data-ajax-failure="ajaxFailure">@Html.T(student.StatusId == UserStatus.Blocked ? "unblock" : "block")</a></div>
-            <div class="student-secondary-action"><a href="@Url.Action("SwitchUserStatus", "Account", new { userId = student.Id, statusId = student.StatusId == UserStatus.Archived ? UserStatus.Active : UserStatus.Archived })" data-ajax="true" data-ajax-success="ajaxCompleted" data-ajax-failure="ajaxFailure">@Html.T(student.StatusId == UserStatus.Archived ? "restore" : "archive")</a></div>
+                @if (!restoreWithGroup)
+                {
+                    foreach (var action in new[] {
+                        (Id: UserStatus.Blocked, Set: "block", Undo: "unblock"),
+                        (Id: UserStatus.Archived, Set: "archive", Undo: "restore")
+                    })
+                    {
+                        bool undo = student.StatusId == action.Id;
+                        <form asp-action="SwitchUserStatus" asp-controller="Account" method="post" class="student-status-form student-secondary-action">
+                            <input type="hidden" name="userId" value="@student.Id" />
+                            <input type="hidden" name="statusId" value="@(undo ? UserStatus.Active : action.Id)" />
+                            <button type="submit" class="table-action">@Html.T(undo ? action.Undo : action.Set)</button>
+                        </form>
+                    }
+                }
             </div></details></td>
         </tr>
     }

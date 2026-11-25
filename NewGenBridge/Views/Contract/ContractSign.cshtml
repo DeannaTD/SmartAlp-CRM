@@ -53,7 +53,7 @@
             <div id="modal-popup" >
                 <p id="modal-popup__title">@Html.T("contract_signed")</p>
                 <p id="modal-popup__text">@Html.T("contract_thanks")</p>
-                <a href="#" id="modal-popup__link">@Html.T("view_contract")</a>
+                <span id="contract-download">@Html.W("contract_pdf_unavailable")</span>
                 <a href="https://smartalpacademy.com" id="modal-popup__button">@Html.T("close")</a>
             </div>
         </div>
@@ -224,10 +224,16 @@
             $('.contract-form input[type="submit"]').prop('disabled', true).val('@Html.T("submitting")');
         }
 
-        function formSuccess(xhr){
+        function formSuccess(data, status, xhr){
             document.querySelector('.modal-bg').classList.add('active');
-            let link = "@Url.Action("DownloadContract", "Contract", new { id = "contractId" })";
-            document.querySelector('a#modal-popup__link').href = link.replace("contractId", xhr);
+            const downloadUrl = xhr.getResponseHeader('Location');
+            if (downloadUrl) {
+                const link = document.createElement('a');
+                link.id = 'modal-popup__link';
+                link.href = downloadUrl;
+                link.textContent = @Json.Serialize(Html.T("view_contract"));
+                document.getElementById('contract-download').replaceChildren(link);
+            }
         }
 
         function formFailure(){

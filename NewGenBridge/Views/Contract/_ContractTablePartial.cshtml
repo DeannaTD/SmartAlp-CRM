@@ -53,10 +53,17 @@
             <td>@contract.ExpirationDate.ToString("dd.MM.yyyy")</td>
             <td>
 
-                <a href="@(Url.Content($"~/Contracts/contract_{contract.Id}.pdf"))" style="display: flex; align-items: center; gap: .5rem;">
-                    <img src="~/img/pdf.png" style="height: 2rem;" />
-                    @Html.T("view")
-                </a>
+                @if (_contractService.FindContractPdf(contract.Id) is { } pdf)
+                {
+                    <a href="@Url.Content($"~/Contracts/{pdf.Name}")" style="display: flex; align-items: center; gap: .5rem;">
+                        <img src="~/img/pdf.png" alt="" style="height: 2rem;" />
+                        @Html.T("view")
+                    </a>
+                }
+                else
+                {
+                    <span>@Html.W("contract_pdf_unavailable")</span>
+                }
             </td>
             @if (addAction)
             {

@@ -5,7 +5,6 @@ using NewGenBridge.Models;
 using NewGenBridge.Services;
 using NewGenBridge.ViewModels;
 using System.Globalization;
-using System.Text.Json;
 
 namespace NewGenBridge.Controllers
 {
@@ -48,40 +47,23 @@ namespace NewGenBridge.Controllers
         }
 
         [HttpPost]
-        public async Task<bool> UpdateAttendance([FromBody] object data)
+        public async Task<IActionResult> UpdateAttendance([FromBody] List<AttendanceTool>? data)
         {
-            int result = 0;
-            if(data is not null)
+            if (data == null || !ModelState.IsValid) return BadRequest();
+            var changes = new Dictionary<(string StudentId, DateTime Date), int>();
+            foreach (var mark in data)
             {
-                List<AttendanceTool> tools = JsonSerializer.Deserialize<List<AttendanceTool>>(data.ToString());
-                foreach(AttendanceTool tool in tools)
+                if (string.IsNullOrWhiteSpace(mark.StudentId) ||
+                    !int.TryParse(mark.State, out int state) || state < 0 || state > 2 ||
+                    !DateTime.TryParseExact(mark.Stamp, "dd/MM/yyyy", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out DateTime date))
                 {
-                    if (tool.Id == "unchecked")
-                    {
-                        if (tool.State != "0")
-                        {
-                            result += await _attendanceService.CreateAttendance(new Attendance()
-                            {
-                                UserId = tool.StudentId,
-                                AttendanceStatus = Convert.ToInt32(tool.State),
-                                Date = DateTime.ParseExact(tool.Stamp, "dd/MM/yyyy", CultureInfo.InvariantCulture)
-                            });
-                        }
-                    }
-                    else
-                    {
-                        if (tool.State == "0")
-                        {
-                            result += await _attendanceService.DeleteAttendanceAsync(tool.Id);
-                        }
-                        else
-                        {
-                            result += await _attendanceService.UpdateAttendanceAsync(tool.Id, Convert.ToInt32(tool.State));
-                        }
-                    }
+                    return BadRequest();
                 }
+                changes[(mark.StudentId, date)] = state;
             }
-            return result > 0;
+            await _attendanceService.SaveMarksAsync(changes);
+            return Ok(true);
         }
         
         public IActionResult StudentAttendance()
@@ -103,7 +85,6 @@ namespace NewGenBridge.Controllers
     {
         public string StudentId { get; set; }
         public string State { get; set; }
-        public string Id { get; set; }
         public string Stamp { get; set; }
     }
 }

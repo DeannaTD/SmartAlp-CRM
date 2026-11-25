@@ -6,8 +6,8 @@
 @model List<PriceRecordViewModel>
 
 @{
-    if (User.IsInRole(NPUR.Admin) || User.IsInRole(NPUR.Supervisor)) Layout = "~/Views/Shared/_AdminLayout.cshtml";
-    else Layout = "~/Views/Shared/_Layout.cshtml";
+    bool canEdit = User.IsInRole(NPUR.Admin) || User.IsInRole(NPUR.Supervisor);
+    Layout = canEdit ? "~/Views/Shared/_AdminLayout.cshtml" : "~/Views/Shared/_Layout.cshtml";
     List<Level> levels = _levelService.GetLevelsOnly();
     //Todo: move to css file
     //Todo: add validation to numbers
@@ -23,7 +23,13 @@
     }
 </style>
 <h2>@Html.T("prices")</h2>
-<form asp-action="UpdatePrice" asp-controller="Contract" class="price-form">
+@if (Model.Count == 0)
+{
+    <p class="workspace-empty">@Html.W("no_branch_prices")</p>
+}
+else
+{
+<div class="price-form">
     <table class="table access-table">
         <tr>
             <th style="width:2rem;">№</th>
@@ -40,22 +46,33 @@
                 <td>@(i+1)</td>
                 <td>@record.DivisionName @record.BranchName</td>
                 <td>@levels.Find(level => level.Id == record.LevelId)?.Name</td>
-                <td>
-                    <input type="hidden" name="[@i].BranchId" value="@record.BranchId" />
-                    <input type="hidden" name="[@i].LevelId" value="@record.LevelId" />
-                    <input type="hidden" name="[@i].PriceId" value="@record.PriceId" />
-                    <input type="number" name="[@i].Sum" value="@(record.Sum.ToString("F2", CultureInfo.InvariantCulture))" step="0.01" class="fake-input"/>
-                </td>
-                <td>
-                    <input type="number" name="[@i].MaterialPrice" value="@(record.MaterialPrice?.ToString("F2", CultureInfo.InvariantCulture))" step="0.01" class="fake-input" />
-                </td>
-                <td>
-                    <input type="number" name="[@i].Duration" value="@record.Duration" class="fake-input" step="1" min="0"/>
-                </td>
+                @if (canEdit)
+                {
+                    <td>
+                        <input form="price-edits" type="hidden" name="[@i].PriceId" value="@record.PriceId" />
+                        <input form="price-edits" type="number" name="[@i].Sum" value="@(record.Sum.ToString("F2", CultureInfo.InvariantCulture))" step="0.01" class="fake-input" aria-label="@Html.T("price")" required />
+                    </td>
+                    <td>
+                        <input form="price-edits" type="number" name="[@i].MaterialPrice" value="@(record.MaterialPrice?.ToString("F2", CultureInfo.InvariantCulture))" step="0.01" class="fake-input" aria-label="@Html.T("materials")" />
+                    </td>
+                    <td>
+                        <input form="price-edits" type="number" name="[@i].Duration" value="@record.Duration" class="fake-input" step="1" min="0" aria-label="@Html.T("duration")" required />
+                    </td>
+                }
+                else
+                {
+                    <td>@record.Sum.ToString("N2")</td>
+                    <td>@record.MaterialPrice?.ToString("N2")</td>
+                    <td>@record.Duration</td>
+                }
             </tr>
         }
     </table>
-    <div class="form-actions">
-        <input type="submit" value="@Html.T("save")" class="action-button"/>
-    </div>
-</form>
+    @if (canEdit)
+    {
+        <form id="price-edits" asp-action="UpdatePrice" asp-controller="Contract" method="post" class="form-actions">
+            <input type="submit" value="@Html.T("save")" class="action-button"/>
+        </form>
+    }
+</div>
+}

@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Authorization;
 using NewGenBridge.Helpers;
 using NewGenBridge.Models;
 using NewGenBridge.Services;
@@ -26,64 +27,51 @@ namespace NewGenBridge.Controllers
         }
 
         #region Price
+        [HttpGet]
+        [Authorize(Roles = "Admin,Supervisor,Manager")]
         public async Task<IActionResult> PriceTable()
         {
-            //Optimize later (branch to branchId)
-            List<Branch> branches = new List<Branch>();
-            if (User.IsInRole(NPUR.Admin))
+            var branches = await GetPriceBranchesAsync();
+            var prices = await _contractService.GetBranchPricesAsync(branches.Keys.ToArray());
+            var model = prices.Select(p => new PriceRecordViewModel
             {
-                branches = await _branchService.GetBranchesAsync();
-            }
-            else if (User.IsInRole(NPUR.Supervisor))
-            {
-                List<UserAccess> accesses = await _accountService.GetUserAccesses(User.Identity.Name);
-                foreach (UserAccess access in accesses)
-                {
-                    if (access.DivisionId != null)
-                    {
-                        var br = await _branchService.GetBranchesByDivisionIdAsync(access.DivisionId.Value);
-                        branches.AddRange(br);
-                    }
-                }
-            }
-
-            List<Price> prices = await _contractService.GetPriceCollectionAsync();
-            List<PriceRecordViewModel> model = new List<PriceRecordViewModel>();
-            foreach (Branch branch in branches)
-            {
-                var division = await _branchService.GetDivisionByBranchId(branch.Id);
-                var temp = prices.Where(p => p.BranchId == branch.Id);
-                var range = temp.Select(p => new PriceRecordViewModel()
-                {
-                    PriceId = p.Id,
-                    BranchId = branch.Id,
-                    BranchName = branch.Name,
-                    DivisionName = division?.Name,
-                    LevelId = p.LevelId,
-                    Sum = p.Sum,
-                    MaterialPrice = p.MaterialsPrice ?? 0,
-                    Duration = p.DurationInMonths
-                });
-                model.AddRange(range);
-            }
-
+                PriceId = p.Id,
+                BranchId = p.BranchId,
+                BranchName = branches[p.BranchId].BranchName,
+                DivisionName = branches[p.BranchId].DivisionName,
+                LevelId = p.LevelId,
+                Sum = p.Sum,
+                MaterialPrice = p.MaterialsPrice ?? 0,
+                Duration = p.DurationInMonths
+            }).OrderBy(p => p.DivisionName).ThenBy(p => p.BranchName).ThenBy(p => p.LevelId).ToList();
             return View(model);
         }
 
+        private async Task<Dictionary<int, (string BranchName, string DivisionName)>> GetPriceBranchesAsync()
+        {
+            var divisions = await _branchService.GetDivisionsAsync();
+            var branches = divisions.SelectMany(d => d.Branches.Select(b => new { Branch = b, Division = d }));
+            if (!User.IsInRole(NPUR.Admin))
+            {
+                var accesses = await _accountService.GetUserAccesses(User.Identity!.Name!);
+                if (User.IsInRole(NPUR.Supervisor))
+                    branches = branches.Where(b => accesses.Any(a => a.DivisionId == b.Division.Id));
+                else
+                    branches = branches.Where(b => accesses.Any(a => a.BranchId == b.Branch.Id));
+            }
+            return branches.ToDictionary(b => b.Branch.Id, b => (b.Branch.Name, b.Division.Name));
+        }
+
+        [HttpPost]
+        [Authorize(Roles = "Admin,Supervisor")]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdatePrice(List<PriceRecordViewModel> model)
         {
-            if (ModelState.IsValid)
-            {
-                foreach (var record in model)
-                {
-                    Price price = await _contractService.GetPriceAsync(record.PriceId);
-                    price.Sum = record.Sum;
-                    price.MaterialsPrice = record.MaterialPrice;
-                    price.DurationInMonths = record.Duration;
-                    await _contractService.UpdatePriceAsync(price);
-                }
-            }
-            return RedirectToAction("PriceTable");
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            var branches = await GetPriceBranchesAsync();
+            if (!await _contractService.UpdateBranchPricesAsync(branches.Keys.ToArray(), model))
+                return Forbid();
+            return RedirectToAction(nameof(PriceTable));
         }
         #endregion
 
@@ -157,22 +145,20 @@ namespace NewGenBridge.Controllers
                     ContractId = contractId
                 };
                 await _contractService.CreateLead(lead);
+                if (_contractService.FindContractPdf(contractId) != null)
+                    Response.Headers.Location = Url.Action(nameof(DownloadContract), new { id = contractId });
                 return Content(contract.Id.ToString());
             }
 
             return BadRequest();
         }
 
-        public IActionResult DownloadContract(string id)
+        [HttpGet]
+        public IActionResult DownloadContract(int id)
         {
-            var filePath = Path.Combine(_env.WebRootPath, "Contracts", $"contract_{id}.pdf");
-            if (!System.IO.File.Exists(filePath))
-                return BadRequest();
-
-            var fileName = Path.GetFileName(filePath);
-            var fileBytes = System.IO.File.ReadAllBytes(filePath);
-
-            return File(fileBytes, "application/pdf", fileName);
+            var pdf = _contractService.FindContractPdf(id);
+            if (pdf == null) return NotFound();
+            return File(pdf.CreateReadStream(), "application/pdf", pdf.Name);
         }
 
         public async Task<IActionResult> ContractTable(int page = 1, string name = "")

@@ -403,27 +403,51 @@ namespace NewGenBridge.Controllers
             return View("StudentsAll", model);
         }
 
-        public async Task<string> ToggleUserStatus(string userId, int statusId, int groupId = -1)
+        [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Supervisor,Manager")]
+        public async Task<IActionResult> ToggleUserStatus(string userId, int statusId, int groupId = -1)
         {
-            NPUser user = await _userManager.FindByIdAsync(userId);
-            //if user is blocked and we want to block him again, we should activate him
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null) return NotFound();
+            // Student changes go through the branch-scoped POST action below.
+            if (await _userManager.IsInRoleAsync(user, NPUR.Student)) return BadRequest();
             if (user.StatusId == statusId && statusId != UserStatus.Active)
                 statusId = UserStatus.Active;
 
             user.StatusId = statusId;
             if(groupId != -1) user.GroupId = groupId;
             IdentityResult result = await _userManager.UpdateAsync(user);
-            return $"{userId} {statusId}";
+            if (!result.Succeeded) return Conflict();
+            return Content($"{userId} {statusId}");
         }
 
-        public async Task<string> SwitchUserStatus(string userId, int statusId, int groupId = -1)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Supervisor,Manager")]
+        public async Task<IActionResult> SwitchUserStatus(string userId, int statusId, int groupId = -1)
         {
-            NPUser user = await _userManager.FindByIdAsync(userId);
+            if (!ModelState.IsValid || statusId is not (UserStatus.Active or UserStatus.Blocked or UserStatus.Archived))
+                return BadRequest();
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null || !await _userManager.IsInRoleAsync(user, NPUR.Student)) return NotFound();
 
-            user.StatusId = statusId;
+            // Use the same branch grants as the student list and its group picker.
+            var accesses = await _accountService.GetUserAccesses(User.Identity!.Name!);
+            var branchIds = accesses.Where(a => a.BranchId.HasValue).Select(a => a.BranchId!.Value).ToHashSet();
+            var availableGroups = branchIds.SelectMany(id => _branchService.GetGroupsByBranchId(id))
+                .Select(g => g.Id).ToHashSet();
+            // ArchiveStudent records the last branch in MentorDivisionId when it detaches the student.
+            bool canManage = user.GroupId is int currentGroup
+                ? availableGroups.Contains(currentGroup)
+                : user.MentorDivisionId is int previousBranch && branchIds.Contains(previousBranch);
+            if (!canManage) return Forbid();
+
+            if (groupId != -1 && !availableGroups.Contains(groupId)) return BadRequest();
+            if (user.GroupId == null && groupId == -1 && statusId != UserStatus.Archived) return BadRequest();
             if (groupId != -1) user.GroupId = groupId;
+            user.StatusId = statusId;
             IdentityResult result = await _userManager.UpdateAsync(user);
-            return $"{userId} {statusId}";
+            if (!result.Succeeded) return Conflict();
+            return Content($"{userId} {statusId}");
         }
 
         public async Task ArchiveStudent(string studentId)
@@ -436,27 +460,8 @@ namespace NewGenBridge.Controllers
             await _userManager.UpdateAsync(student);
         }
 
-        public async Task<IActionResult> ArchivedStudents()
-        {
-            List<UserAccess> accesses = await _accountService.GetUserAccesses(User.Identity.Name);
-            IEnumerable<int?> userAccesses = accesses.Select(a => a.BranchId).Where(a => a is not null);
-            var model = new List<StudentManagerViewModel>();
-            foreach (int? access in userAccesses)
-            {
-                IEnumerable<NPUser> students = _userManager.GetUsersInRoleAsync(NPUR.Student).Result.
-                                                Where(u => u.MentorDivisionId == access && u.StatusId == UserStatus.Archived);
-                model.AddRange(students.Select(s => new StudentManagerViewModel()
-                {
-                    Id = s.Id,
-                    FullName = s.FirstName + " " + s.LastName,
-                    GroupId = -1,
-                    StatusId = s.StatusId ?? 3
-                }));
-            }
-            ViewBag.BranchesId = userAccesses;
-            ViewBag.StatusId = UserStatus.Archived;
-            return View("Students", model);
-        }
+        public IActionResult ArchivedStudents() =>
+            RedirectToAction(nameof(Students), new { statusId = UserStatus.Archived });
 
         public async Task<string> GetAllStudents()
         {

@@ -1,6 +1,7 @@
 ﻿using Microsoft.CodeAnalysis.Operations;
 using NewGenBridge.Models;
 using NewGenBridge.UoW;
+using Microsoft.Extensions.FileProviders;
 using NewGenBridge.ViewModels;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -31,9 +32,9 @@ namespace NewGenBridge.Services
             return await _unitOfWork.Prices.GetCollectionAsync();
         }
 
-        public async Task<Price> GetPriceAsync(int priceId)
+        public Task<List<Price>> GetBranchPricesAsync(int[] branchIds)
         {
-            return await _unitOfWork.Prices.GetByIdAsync(priceId);
+            return _unitOfWork.Prices.GetForBranchesAsync(branchIds);
         }
 
         public async Task<decimal> GetPriceSum(int priceId)
@@ -76,11 +77,19 @@ namespace NewGenBridge.Services
             return true;
         }
 
-        public async Task<bool> UpdatePriceAsync(Price price)
+        public async Task<bool> UpdateBranchPricesAsync(int[] branchIds, List<PriceRecordViewModel> records)
         {
-            _unitOfWork.Prices.Update(price);
-            int numberOfChanges = await _unitOfWork.Complete();
-            return numberOfChanges > 0;
+            var prices = (await GetBranchPricesAsync(branchIds)).ToDictionary(p => p.Id);
+            if (records.Any(r => !prices.ContainsKey(r.PriceId))) return false;
+            foreach (var record in records)
+            {
+                var price = prices[record.PriceId];
+                price.Sum = record.Sum;
+                price.MaterialsPrice = record.MaterialPrice;
+                price.DurationInMonths = record.Duration;
+            }
+            await _unitOfWork.Complete();
+            return true;
         }
 
         public async Task<Price> GetPriceByBranchAndLevel(int branchId, int levelId)
@@ -206,6 +215,12 @@ namespace NewGenBridge.Services
             }
             var branch = await _unitOfWork.Branches.GetByIdAsync(branchId);
             return branch.Name;
+        }
+
+        public IFileInfo? FindContractPdf(int contractId)
+        {
+            var file = _env.WebRootFileProvider.GetFileInfo($"Contracts/contract_{contractId}.pdf");
+            return file.Exists && !file.IsDirectory && file.Length > 0 ? file : null;
         }
 
         public async Task SaveContractPDF(ContractSignViewModel data, int contractId, decimal sum, decimal materials, int months = 6)

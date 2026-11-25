@@ -44,13 +44,21 @@ function ajaxFailure(){ document.getElementById('student-search-status').textCon
  const branches=@Json.Serialize(ViewBag.GroupBranches), branch=document.getElementById('student-branch'), group=document.getElementById('student-group');
  function filterGroups(){for(const option of group.options){option.hidden=option.value!=='0' && branch.value!=='0' && String(branches[option.value])!==branch.value;option.disabled=option.hidden;}if(group.selectedOptions[0]?.disabled)group.value='0';}
  branch.addEventListener('change',filterGroups);filterGroups();
- document.getElementById('contract-list-container').addEventListener('click', e=>{
-  const trigger=e.target.closest('.form-trigger');if(!trigger)return;
-  const row=trigger.closest('tr'),form=row.querySelector('form'),select=form.querySelector('select');
-  if(!select.value || select.value==='-1'){select.focus();return;}
-  if(!confirm(@Json.Serialize(Html.W("confirm_action"))+': '+trigger.textContent.trim()+'\n'+row.querySelector('td').innerText.trim()+'\n'+select.selectedOptions[0].textContent))return;
-  trigger.disabled=true;
-  $.ajax({type:'POST',url:form.action,data:$(form).serialize(),success:ajaxCompleted,error:()=>{trigger.disabled=false;ajaxFailure();}});
+ document.getElementById('contract-list-container').addEventListener('submit', e => {
+  const form = e.target;
+  if (!form.matches('.student-status-form')) return;
+  e.preventDefault();
+  const button = form.querySelector('button[type=submit]');
+  const name = form.closest('tr').cells[0].innerText.trim();
+  const group = form.querySelector('select')?.selectedOptions[0]?.textContent;
+  const summary = [button.textContent.trim(), name, group].filter(Boolean).join('\n');
+  if (!window.confirm(@Json.Serialize(Html.W("confirm_action")) + '\n' + summary)) return;
+  button.disabled = true;
+  $.ajax({
+   type: 'POST', url: form.action, data: $(form).serialize(),
+   success: ajaxCompleted,
+   error: () => { button.disabled = false; ajaxFailure(); }
+  });
  });
 })();
 </script>

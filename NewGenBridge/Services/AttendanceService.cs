@@ -13,26 +13,8 @@ namespace NewGenBridge.Services
             _unitOfWork = unitOfWork;
         }
 
-        public async Task<int> CreateAttendance(Attendance attendance)
-        {
-            await _unitOfWork.Attendances.CreateAsync(attendance);
-            return await _unitOfWork.Complete();
-        }
-
-        public async Task<int> DeleteAttendanceAsync(string id)
-        {
-            Attendance attendance = await _unitOfWork.Attendances.GetByIdAsync(id);
-            _unitOfWork.Attendances.Delete(attendance);
-            return await _unitOfWork.Complete();
-        }
-
-        public async Task<int> UpdateAttendanceAsync(string id, int status)
-        {
-            Attendance attendance = await _unitOfWork.Attendances.GetByIdAsync(id);
-            attendance.AttendanceStatus = status;
-            _unitOfWork.Attendances.Update(attendance);
-            return await _unitOfWork.Complete();
-        }
+        public Task SaveMarksAsync(IReadOnlyDictionary<(string StudentId, DateTime Date), int> changes)
+            => _unitOfWork.Attendances.SaveMarksAsync(changes);
 
         public List<NPUser> GetGroupAttendances(int groupId, DateTime date)
         {

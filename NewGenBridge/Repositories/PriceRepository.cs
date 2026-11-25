@@ -1,5 +1,6 @@
 ﻿using NewGenBridge.Data;
 using NewGenBridge.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace NewGenBridge.Repositories
 {
@@ -8,5 +9,8 @@ namespace NewGenBridge.Repositories
         public PriceRepository(ApplicationDbContext context) : base(context)
         {
         }
+
+        public Task<List<Price>> GetForBranchesAsync(int[] branchIds) =>
+            _dbSet.Where(p => branchIds.Contains(p.BranchId)).ToListAsync();
     }
 }

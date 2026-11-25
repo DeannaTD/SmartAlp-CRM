@@ -152,15 +152,6 @@ document.addEventListener('click', function(event) {
  }
 },true);
 
-document.addEventListener('click',function(e){
- const link=e.target.closest('a[href*="SwitchUserStatus"]');if(!link)return;
- const url=new URL(link.href);const group=link.closest('tr')?.querySelector('select[name="groupId"]');
- if(url.searchParams.get('statusId')==='1' && group && group.value==='-1'){
-  e.preventDefault();e.stopImmediatePropagation();group.focus();
-  alert(document.cookie.includes('lang=ru')?'Выберите группу и нажмите «Перевести», чтобы восстановить ученика.':'Choose a group and click Move to restore this student.');
- }
-},true);
-
 // Closing or changing the journal week must not silently discard edits.
 document.addEventListener('click',function(e){
  const table=document.querySelector('#attendance-pop-up .attendance-table[data-dirty="true"]');

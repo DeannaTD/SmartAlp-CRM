@@ -1,31 +1,85 @@
 (() => {
- const table=document.querySelector('#attendance-pop-up .attendance-table') || document.querySelector('.attendance-table');
- if(!table) return;
- const button=table.parentElement.querySelector('#attendance-save');
- const status=table.parentElement.querySelector('#attendance-status');
- const labels=[table.dataset.unmarked,table.dataset.present,table.dataset.absent];
- const cells=[...table.querySelectorAll('td.presence-check')];
- let dirty=false;
- const refresh=cell=>{const state=Number(cell.dataset.state)||0;cell.setAttribute('aria-label',cell.dataset.stamp+' · '+cell.closest('tr').querySelector('td').innerText.trim()+' · '+labels[state]);cell.title=labels[state];};
- cells.forEach(cell=>{
-  cell.dataset.initial=cell.dataset.state;cell.tabIndex=0;cell.setAttribute('role','button');refresh(cell);
-  const toggle=()=>{cell.dataset.state=(Number(cell.dataset.state)+1)%3;dirty=cells.some(c=>c.dataset.state!==c.dataset.initial);table.dataset.dirty=String(dirty);refresh(cell);};
-  cell.onclick=toggle;
-  cell.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle();}};
- });
- button.onclick=async e=>{
-  e.preventDefault();if(!dirty){status.textContent=table.dataset.saved;return;}
-  if(!cells.some(cell=>cell.dataset.state!==cell.dataset.initial)){dirty=false;table.dataset.dirty="false";status.textContent=table.dataset.saved;return;}
-  button.disabled=true;button.classList.add('spin');status.textContent='';
-  try {
-   const data=cells.filter(cell=>cell.dataset.state!==cell.dataset.initial).map(cell=>({StudentId:cell.closest('tr').dataset.id,State:cell.dataset.state,Id:cell.dataset.id,Stamp:cell.dataset.stamp}));
-   const response=await fetch(button.dataset.action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-   if(!response.ok || await response.json()!==true) throw new Error('save');
-   dirty=false;table.dataset.dirty="false";status.textContent=table.dataset.saved;
-   // Reload persisted IDs before a second save, avoiding duplicate records.
-   const link=document.querySelector('#attendance-pop-up .attendance-date a');
-   if(link){const url=new URL(link.href);const first=cells[0]?.dataset.stamp;if(first){const [d,m,y]=first.split('/');url.searchParams.set('date',`${y}-${m}-${d}`);const message=table.dataset.saved;$('#attendance-pop-up').load(url.pathname+url.search,function(_,state){const feedback=this.querySelector('#attendance-status');if(feedback)feedback.textContent=state==='error'?table.dataset.error:message;if(state==='error')button.disabled=true;});}}
-  } catch {status.textContent=table.dataset.error;}
-  finally{button.disabled=false;button.classList.remove('spin');}
- };
+    const table = document.querySelector('#attendance-pop-up .attendance-table');
+    if (!table || table.dataset.initialized) return;
+    table.dataset.initialized = 'true';
+
+    const panel = table.closest('.pop-up-content');
+    const button = panel.querySelector('#attendance-save');
+    const status = panel.querySelector('#attendance-status');
+    const labels = [table.dataset.unmarked, table.dataset.present, table.dataset.absent];
+    const cells = Array.from(table.querySelectorAll('td.presence-check'));
+    const confirmed = new Map(cells.map(cell => [cell, cell.dataset.state]));
+    let saving = false;
+
+    function hasChanges(cell) {
+        return cell.dataset.state !== confirmed.get(cell);
+    }
+
+    function updateStatus(message) {
+        table.dataset.dirty = String(saving || cells.some(hasChanges));
+        status.textContent = message;
+    }
+
+    function describe(cell) {
+        const studentName = cell.closest('tr').querySelector('td').textContent.trim();
+        const label = labels[Number(cell.dataset.state)];
+        cell.setAttribute('aria-label', `${cell.dataset.stamp} · ${studentName} · ${label}`);
+        cell.title = label;
+    }
+
+    for (const cell of cells) {
+        cell.tabIndex = 0;
+        cell.setAttribute('role', 'button');
+        describe(cell);
+        function toggle() {
+            cell.dataset.state = String((Number(cell.dataset.state) + 1) % 3);
+            describe(cell);
+            updateStatus(saving ? table.dataset.saving : cells.some(hasChanges) ? table.dataset.pending : '');
+        }
+        cell.addEventListener('click', toggle);
+        cell.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                toggle();
+            }
+        });
+    }
+
+    button.addEventListener('click', async event => {
+        event.preventDefault();
+        if (saving) return;
+
+        const edits = cells.filter(hasChanges).map(cell => ({ cell, state: cell.dataset.state }));
+        if (!edits.length) {
+            updateStatus(table.dataset.saved);
+            return;
+        }
+        saving = true;
+        button.disabled = true;
+        button.classList.add('spin');
+        updateStatus(table.dataset.saving);
+        let failed = false;
+        try {
+            const marks = edits.map(({ cell, state }) => ({
+                StudentId: cell.closest('tr').dataset.id,
+                State: state,
+                Stamp: cell.dataset.stamp
+            }));
+            const response = await fetch(button.dataset.action, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(marks)
+            });
+            if (!response.ok || await response.json() !== true) throw new Error('Attendance save failed');
+            for (const { cell, state } of edits) confirmed.set(cell, state);
+        } catch {
+            // The server may have committed before the response was lost. Retry each sent cell,
+            // even a mark the user has since returned to its original value.
+            for (const { cell } of edits) confirmed.delete(cell);
+            failed = true;
+        } finally {
+            saving = false;
+            button.disabled = false;
+            button.classList.remove('spin');
+            updateStatus(failed ? table.dataset.error : cells.some(hasChanges) ? table.dataset.pending : table.dataset.saved);
+        }
+    });
 })();
